@@ -757,6 +757,8 @@ opened; otherwise, issue a warning and return FALSE.
 */
 {
   a_const_char        *file_name;
+  a_const_char        *reason = NULL;
+  int                 errno_value;
   an_open_file_result open_result;
 
   if (create_precompiled_header) {
@@ -765,20 +767,26 @@ opened; otherwise, issue a warning and return FALSE.
     file_name = derived_name(primary_source_file_name, PCH_FILE_SUFFIX);
   }  /* if */
   pch_file_name = build_pch_file_name(file_name);
-  if (is_regular_file(pch_file_name)) {
-    /* Delete the file before writing it.  This way, if someone already
-       has the file open for reading, we won't be overwriting the
-       same file that they are reading. */
-    delete_file(pch_file_name);
+  f_pch_output = NULL;
+  if (is_regular_file(pch_file_name) &&
+      !delete_file_with_status(pch_file_name, &errno_value)) {
+    /* The file is deleted before writing it.  This way, if someone already
+       has the file open for reading, we won't be overwriting the same file
+       that they are reading.  It could not be deleted, so do not write
+       it. */
+    reason = strerror(errno_value);
+  } else {
+    f_pch_output = open_output_file(pch_file_name, /*binary_file=*/TRUE,
+                                    /*update_mode=*/FALSE, &open_result);
+    if (f_pch_output == NULL) {
+      reason = open_failure_reason(&open_result);
+      if (reason == NULL) reason = "";
+    }  /* if */
   }  /* if */
-  f_pch_output = open_output_file(pch_file_name, /*binary_file=*/TRUE,
-                                  /*update_mode=*/FALSE, &open_result);
   if (f_pch_output == NULL) {
-    a_const_char *reason = open_failure_reason(&open_result);
-
     pos_st2_diagnostic(es_warning, ec_pch_not_created_reason,
                        &null_source_position, format_file_name(pch_file_name),
-                       reason != NULL ? reason : "");
+                       reason);
   }  /* if */
   return f_pch_output != NULL;
 }  /* open_pch_output_file */

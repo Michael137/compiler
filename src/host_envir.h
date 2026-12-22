@@ -3682,6 +3682,8 @@ FILE *open_input_file(a_const_char		*file_name,
                       a_boolean			binary_file,
 		      an_open_file_result	*open_result);
 
+extern a_boolean delete_file_with_status(a_const_char *file_name,
+                                         int          *errno_value);
 extern void delete_file(a_const_char *file_name);
 
 /* Open a temporary file. */
