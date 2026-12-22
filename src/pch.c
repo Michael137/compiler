@@ -844,6 +844,7 @@ file currently being compiled.  If not, remove the associated file.
 {
   a_const_char	*assoc_pch_file_name;
   a_boolean	remove_file = FALSE;
+  int		errno_value;
 
   db_enter(3, "remove_assoc_pch_file_if_not_being_used");
   /* Append the PCH file prefix to the primary source file base name. */
@@ -868,7 +869,9 @@ file currently being compiled.  If not, remove the associated file.
       fprintf(f_debug, "Removing PCH file: %s\n", assoc_pch_file_name);
     }  /* if */
 #endif /* DEBUG */
-    delete_file(assoc_pch_file_name);
+    /* If the file cannot be removed, leave it.  It will not be used, and
+       an attempt to replace it will issue a warning. */
+    (void)delete_file_with_status(assoc_pch_file_name, &errno_value);
   }  /* if */
   db_exit();
 }  /* remove_assoc_pch_file_if_not_being_used */
