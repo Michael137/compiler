@@ -2513,6 +2513,11 @@ may be used.
            Silently suppress use of the PCH file. */
       }  /* if */
     }  /* if */
+  } else {
+    /* The file could not be opened.  In automatic mode, this can happen if
+       the file was removed after it was found to be applicable; no error
+       was issued, so silently suppress use of the PCH file. */
+    can_use_pch = FALSE;
   }  /* if */
   if (can_use_pch) {
     a_stop_token_stack_entry_ptr saved_curr_stop_token_stack_entry;
