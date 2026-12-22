@@ -1,0 +1,53 @@
+#!/bin/bash
+# Create a PCH file, then repeatedly truncate or corrupt it and compile again.
+pch=pch_dir/Test_name.pch
+
+recompile() {
+  eccp --cpfe_only --pch --pch_dir pch_dir --pch_messages --pch_verbose "$@"
+}
+
+# Overwrite the bytes at offset $1 of the PCH file with the string $2 (which
+# uses printf escapes and represents $3 bytes).
+overwrite() {
+  { head -c "$1" $pch; printf "$2"; tail -c +$(($1 + $3 + 1)) $pch; } \
+    > corrupt.pch
+  mv corrupt.pch $pch
+}
+
+# Print the $2-byte unsigned integer at offset $1 of the PCH file.
+read_int() {
+  od -An -tu$2 -j $1 -N $2 $pch | tr -d ' '
+}
+
+mkdir -p pch_dir
+eccp --cpfe_only --pch --pch_dir pch_dir --pch_messages "$@" || exit
+for size in 60 120 240 480; do
+  echo "Truncating to $size bytes"
+  head -c $size $pch > truncated.pch
+  mv truncated.pch $pch
+  recompile "$@" || exit
+done
+
+# The first string in the file is the current directory.  It is preceded by its
+# length, and followed by the directory of the primary source file and the
+# command line events.
+dir_length=$(($(grep -abo -m1 -F "$PWD" $pch | head -n 1 | cut -d: -f1) - 8))
+
+echo "Corrupting a string length"
+overwrite $dir_length '\377\377\377\377\377\377\377\177' 8
+recompile "$@" || exit
+
+echo "Corrupting an event kind"
+src_dir_length=$((dir_length + 8 + $(read_int $dir_length 8)))
+event=$((src_dir_length + 8 + $(read_int $src_dir_length 8)))
+# Skip the section ID (zero), which is only present in some configurations.
+if [ "$(read_int $event 4)" = 0 ]; then event=$((event + 4)); fi
+overwrite $event '\143\0\0\0' 4
+recompile "$@" || exit
+
+# A file specified with --use_pch is always diagnosed, even without
+# --pch_verbose.
+echo "Truncating a file specified with --use_pch"
+head -c 240 $pch > truncated.pch
+mv truncated.pch $pch
+eccp --cpfe_only --use_pch Test_name.pch --pch_dir pch_dir --pch_messages "$@"
