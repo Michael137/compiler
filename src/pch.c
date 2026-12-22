@@ -340,6 +340,23 @@ value passed by the caller.
                        "check_file_section_id:",
                        "incorrect file section encountered");
 }  /* check_file_section_id */
+
+
+static a_boolean file_section_id_matches(a_pch_file_section section)
+/*
+Read a file section ID from the PCH file and return TRUE if it was read
+successfully and matches the expected value passed by the caller.  This is
+used while determining whether a PCH file can be used, when a mismatch
+indicates that the file is invalid.
+*/
+{
+  a_pch_file_section	section_in_file;
+
+  /* coverity[+taint_source: arg-0] */
+  return fread_with_status(&section_in_file, sizeof(section_in_file),
+                           f_pch_input) &&
+         section_in_file == section;
+}  /* file_section_id_matches */
 #else /* !CHECKING */
 /*
 When not generating checking code, these functions are replaced with NULL
@@ -347,6 +364,7 @@ macros.
 */
 #define write_file_section_id(value) /* Nothing. */
 #define check_file_section_id(value) /* Nothing. */
+#define file_section_id_matches(value) TRUE
 #endif /* CHECKING */
 
 			
@@ -912,26 +930,30 @@ Both the length and the actual string include the null terminator.
 }  /* pch_write_string */
 
 
-static char *pch_read_string(void)
+static a_boolean pch_read_string(char **str)
 /*
 Read a string from the PCH input file.  In the
 file, the string consists of a length followed by the actual
-characters.  A pointer to the pch_buffer containing the string
-is returned.
+characters.  *str is set to point to the pch_buffer containing the string.
+Return FALSE if the string could not be read.
 */
 {
   sizeof_t	length;
+  a_boolean	result;
   /* coverity[+taint_source: arg-0] */
-  pch_read_value(length);
-  ensure_pch_buffer_space(length);
-  if (length == 0) {
-    /* The original pointer was NULL.  Return a NULL string. */
-    pch_buffer[0] = '\0';
-  } else {
-    /* Read the string.  The length includes the null terminator. */
-    fread_with_check(pch_buffer, length, f_pch_input);
+  result = fread_with_status(&length, sizeof(length), f_pch_input);
+  if (result) {
+    ensure_pch_buffer_space(length);
+    if (length == 0) {
+      /* The original pointer was NULL.  Return a NULL string. */
+      pch_buffer[0] = '\0';
+    } else {
+      /* Read the string.  The length includes the null terminator. */
+      result = fread_with_status(pch_buffer, length, f_pch_input);
+    }  /* if */
   }  /* if */
-  return pch_buffer;
+  *str = pch_buffer;
+  return result;
 }  /* pch_read_string */
 
 
@@ -966,35 +988,48 @@ Write a list of precompiled header events to the PCH output file.
 }  /* write_pch_events */
 
 
-static a_boolean read_pch_event(a_pch_event_ptr pep)
+static a_boolean read_pch_event(a_pch_event_ptr pep,
+                                a_boolean       *end_of_list)
 /*
 Read a single PCH event from the PCH input file.  Note that the
 string pointer returned points into the pch_buffer (i.e., it exists
-only for a short time).  Return TRUE if an event is successfully
-read.  Return FALSE when the pchek_none marker at the end of the list
-is encountered.
+only for a short time).  *end_of_list is set to TRUE when the pchek_none
+marker at the end of the list is encountered.  Return FALSE if the event
+could not be read.
 */
 {
-  a_boolean		result = FALSE;
+  a_boolean		result;
+  char			*value;
 
-  pch_read_value(pep->kind);
-  if (pep->kind == pchek_none) {
+  *end_of_list = FALSE;
+  result = fread_with_status(&pep->kind, sizeof(pep->kind), f_pch_input);
+  if (!result) {
+    /* The read failed. */
+  } else if (pep->kind == pchek_none) {
     /* This is the end of the list. */
+    *end_of_list = TRUE;
   } else {
-    result = TRUE;
     switch (pep->kind) {
       case pchek_command_line:
-        pch_read_value(pep->variant.cl_option.kind);
-        pch_read_value(pep->variant.cl_option.opt_value);
+        result = fread_with_status(&pep->variant.cl_option.kind,
+                                   sizeof(pep->variant.cl_option.kind),
+                                   f_pch_input) &&
+                 fread_with_status(&pep->variant.cl_option.opt_value,
+                                   sizeof(pep->variant.cl_option.opt_value),
+                                   f_pch_input);
         break;
       case pchek_pp_directive:
-        pch_read_value(pep->variant.ppd_kind);
+        result = fread_with_status(&pep->variant.ppd_kind,
+                                   sizeof(pep->variant.ppd_kind),
+                                   f_pch_input);
         break;
       default:
         unexpected_condition();
     }  /* switch */
-    pep->value = pch_read_string();
-    pch_read_value(pep->position);
+    result = result && pch_read_string(&value) &&
+             fread_with_status(&pep->position, sizeof(pep->position),
+                               f_pch_input);
+    pep->value = value;
   }  /* if */
   return result;
 }  /* read_pch_event */
@@ -1273,30 +1308,42 @@ allocation list so that we know we have reserved the memory needed to
 restore the memory regions.
 */
 {
-  a_boolean                  successful = TRUE;
+  a_boolean                  successful;
+  a_boolean                  read_ok;
   a_mem_alloc_history_number new_size;
   a_mem_alloc_history_number n;
   sizeof_t                   bytes_in_new_alloc_history;
 
+  static_assert(sizeof(new_size) == sizeof(size_of_mem_alloc_history),
+                "the sizes of new_size and size_of_mem_alloc_history must "
+                "match");
+  static_assert(sizeof(new_alloc_history_entries) ==
+                                       sizeof(mem_alloc_history_entries_used),
+                "the sizes of new_alloc_history_entries and "
+                "mem_alloc_history_entries_used must match");
   db_enter(4, "read_mem_alloc_history");
-  check_file_section_id(pfs_mem_alloc_info);
   /* Read the memory allocation history information.  Read it into
      a separate area so that it can be compared with the existing
      information. */
-  pch_read_size_checked_value(new_size, size_of_mem_alloc_history);
   /* coverity[+taint_source: arg-0] */
-  pch_read_size_checked_value(new_alloc_history_entries,
-                              mem_alloc_history_entries_used);
-  bytes_in_new_alloc_history = size_t_arg(new_alloc_history_entries) *
+  read_ok = file_section_id_matches(pfs_mem_alloc_info) &&
+            fread_with_status(&new_size, sizeof(new_size), f_pch_input) &&
+            fread_with_status(&new_alloc_history_entries,
+                              sizeof(new_alloc_history_entries),
+                              f_pch_input);
+  if (read_ok) {
+    bytes_in_new_alloc_history = size_t_arg(new_alloc_history_entries) *
                                                  sizeof(a_mem_alloc_history);
-  new_alloc_history = (a_mem_alloc_history_ptr)alloc_general
-                             (bytes_in_new_alloc_history);
-  fread_with_check(new_alloc_history,
-                   bytes_in_new_alloc_history,
-                   f_pch_input);
+    new_alloc_history = (a_mem_alloc_history_ptr)alloc_general
+                               (bytes_in_new_alloc_history);
+    read_ok = fread_with_status(new_alloc_history,
+                                bytes_in_new_alloc_history,
+                                f_pch_input);
+  }  /* if */
+  successful = read_ok;
   /* Make sure the entries for the current compilation match the initial
      entries read from the file. */
-  for (n = 0; n < mem_alloc_history_entries_used; ++n) {
+  for (n = 0; successful && n < mem_alloc_history_entries_used; ++n) {
     if (!equivalent_mem_alloc_history(mem_alloc_history[n],
                                       new_alloc_history[n])) {
       successful = FALSE;
@@ -1320,7 +1367,7 @@ restore the memory regions.
   }  /* if */
 #endif /* USE_MMAP_FOR_MEMORY_REGIONS */
   if (!successful) {
-    mismatch_reason = ec_memory_mismatch;
+    mismatch_reason = read_ok ? ec_memory_mismatch : ec_invalid_pch_file;
     if (automatic_pch_processing && verbose_pch_messages) {
       pos_st_warning(mismatch_reason, &null_source_position,
                      format_file_name(pch_input_file_name));
@@ -1894,24 +1941,22 @@ the current directory.
 */
 {
   char		*ptr;
-  a_boolean	result;
-  ptr = pch_read_string();
-  result = strcmp(ptr, get_working_directory()) == 0;
-  if (!result) {
+  a_boolean	result = FALSE;
+  if (!pch_read_string(&ptr)) {
+    mismatch_reason = ec_invalid_pch_file;
+  } else if (strcmp(ptr, get_working_directory()) != 0) {
     mismatch_reason = ec_pch_curr_directory_changed;
-  }  /* if */
-  ptr = pch_read_string();
-  if (result) {
-    /* If the current directory matches, check the directory associated
-       with the primary source file. */
-    result = compare_dir_names(ptr,
+  } else if (!pch_read_string(&ptr)) {
+    mismatch_reason = ec_invalid_pch_file;
+  } else if (compare_dir_names(ptr,
                                directory_of(primary_source_file_name),
-                               /*is_partial_file_name=*/FALSE) == 0;
-    if (!result) {
-      /* A mismatch of the primary source file is diagnosed as a command
-	 line option mismatch. */
-      mismatch_reason = ec_pch_cmd_line_option_mismatch;
-    }  /* if */
+                               /*is_partial_file_name=*/FALSE) != 0) {
+    /* The directory associated with the primary source file does not
+       match.  A mismatch of the primary source file is diagnosed as a
+       command line option mismatch. */
+    mismatch_reason = ec_pch_cmd_line_option_mismatch;
+  } else {
+    result = TRUE;
   }  /* if */
   return result;
 }  /* curr_dir_matches */
@@ -1925,17 +1970,29 @@ modification times match the current values for the files.
 {
   a_boolean	match = TRUE;
 
-  check_file_section_id(pfs_include_file_info);
-  for (;;) {
+  if (!file_section_id_matches(pfs_include_file_info)) {
+    mismatch_reason = ec_invalid_pch_file;
+    match = FALSE;
+  }  /* if */
+  while (match) {
     char	*file_name;
     time_t	time_from_file;
     time_t	curr_time;
     /* Read the file name. */
-    file_name = pch_read_string();
+    if (!pch_read_string(&file_name)) {
+      mismatch_reason = ec_invalid_pch_file;
+      match = FALSE;
+      break;
+    }  /* if */
     /* A null string marks the end of the list. */
     if (*file_name == '\0') break;
     /* Read the modification time. */
-    pch_read_value(time_from_file);
+    if (!fread_with_status(&time_from_file, sizeof(time_from_file),
+                           f_pch_input)) {
+      mismatch_reason = ec_invalid_pch_file;
+      match = FALSE;
+      break;
+    }  /* if */
     if (!get_file_modification_time(file_name, &curr_time) ||
         time_from_file != curr_time) {
       /* Either the file does not exist or the modification time has changed.
@@ -1946,10 +2003,10 @@ modification times match the current values for the files.
       match = FALSE;
       break;
     }  /* if */
-  }  /* for */
+  }  /* while */
   if (!match && automatic_pch_processing) {
-    /* At least one of the files has a different modification time.  Remove the
-       PCH file. */
+    /* At least one of the files has a different modification time (or the
+       file is invalid).  Remove the PCH file. */
     remove_pch_input_file();
   }  /* if */
   return match;
@@ -1965,27 +2022,35 @@ all match.
 {
   a_pch_event_ptr	pep;
   a_pch_event		event;
+  a_boolean		end_of_list;
+  a_boolean		read_ok;
   a_boolean		match = TRUE;
 
   db_enter(4, "cmd_line_events_match");
-  check_file_section_id(pfs_cmd_line_events);
+  read_ok = file_section_id_matches(pfs_cmd_line_events);
   /* Loop through the command line events until one that does not match
      is found. */
-  for (pep = pch_cmd_line_event_list_head; pep != NULL; pep = pep->next) {
+  for (pep = pch_cmd_line_event_list_head; read_ok && pep != NULL;
+       pep = pep->next) {
     /* coverity[tainted_data] */   /* coverity[+taint_source: arg-0] */
-    if (!read_pch_event(&event) || !equivalent_pch_events(pep, &event)) {
-      /* Either the event list of the file has ended, or the events are
-         not equivalent. */
+    read_ok = read_pch_event(&event, &end_of_list);
+    if (!read_ok || end_of_list || !equivalent_pch_events(pep, &event)) {
+      /* Either the read failed, the event list of the file has ended, or
+         the events are not equivalent. */
       match = FALSE;
       break;
     }  /* if */
   }  /* for */
   /* There should be no more events in the PCH input file.  If there are
      any, then there is a mismatch. */
-  if (match && read_pch_event(&event)) {
-    match = FALSE;
+  if (read_ok && match) {
+    read_ok = read_pch_event(&event, &end_of_list);
+    match = end_of_list;
   }  /* if */
-  if (!match) {
+  if (!read_ok) {
+    mismatch_reason = ec_invalid_pch_file;
+    match = FALSE;
+  } else if (!match) {
     mismatch_reason = ec_pch_cmd_line_option_mismatch;
   }  /* if */
   db_exit();
@@ -2003,10 +2068,12 @@ pch file.  Return a pointer to the last matching event.
   a_pch_event_ptr	last_matching_event = NULL;
   a_pch_event_ptr	pos_in_event_list;
   a_pch_event		event;
+  a_boolean		end_of_list;
+  a_boolean		read_ok;
   a_boolean		match;
   
   db_enter(4, "compare_event_lists");
-  check_file_section_id(pfs_other_events);
+  read_ok = file_section_id_matches(pfs_other_events);
   /* Clear the match_found flags in the event list for the current file. */
   for (pep = pch_event_list_head; pep != NULL; pep = pep->next) {
     pep->match_found = FALSE;
@@ -2016,9 +2083,11 @@ pch file.  Return a pointer to the last matching event.
      found. */
   match = TRUE;
   /* coverity[+taint_source: arg-0] */
-  while (read_pch_event(&event)) {
+  while (read_ok) {
     a_boolean	is_define = FALSE;
     a_boolean	event_matches = FALSE;
+    read_ok = read_pch_event(&event, &end_of_list);
+    if (!read_ok || end_of_list) break;
 #if DEBUG
     if (debug_level >= 4) {
       /* coverity[tainted_data] */
@@ -2096,7 +2165,10 @@ pch file.  Return a pointer to the last matching event.
     pep = pep->next;
   }  /* while */
   /* If the candidate file doesn't match, return a NULL to the caller. */
-  if (!match) {
+  if (!read_ok) {
+    last_matching_event = NULL;
+    mismatch_reason = ec_invalid_pch_file;
+  } else if (!match) {
     last_matching_event = NULL;
     mismatch_reason = ec_pch_file_prefix_mismatch;
   }  /* if */

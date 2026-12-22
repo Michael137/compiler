@@ -1,0 +1,11 @@
+#!/bin/bash
+# Create a PCH file, then repeatedly truncate it and compile again.
+mkdir -p pch_dir
+eccp --cpfe_only --pch --pch_dir pch_dir --pch_messages "$@" || exit
+for size in 60 120 240 480; do
+  echo "Truncating to $size bytes"
+  head -c $size pch_dir/Test_name.pch > truncated.pch
+  mv truncated.pch pch_dir/Test_name.pch
+  eccp --cpfe_only --pch --pch_dir pch_dir --pch_messages --pch_verbose \
+       "$@" || exit
+done
