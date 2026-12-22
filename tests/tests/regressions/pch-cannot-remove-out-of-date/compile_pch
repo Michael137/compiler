@@ -1,0 +1,12 @@
+#!/bin/bash
+# Create a PCH file, change the modification time of the header file it
+# depends on, then compile again with the PCH directory read-only.
+mkdir -p pch_dir
+touch -d '2000-01-01' header.h
+eccp --cpfe_only --pch --pch_dir pch_dir --pch_messages "$@" || exit
+touch header.h
+chmod a-w pch_dir
+eccp --cpfe_only --pch --pch_dir pch_dir --pch_messages "$@"
+status=$?
+chmod u+w pch_dir
+exit $status
