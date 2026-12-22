@@ -756,10 +756,8 @@ Create or truncate the precompiled header file.  Return TRUE if the file was
 opened; otherwise, issue a warning and return FALSE.
 */
 {
-  a_const_char        *file_name;
-  a_const_char        *reason = NULL;
-  int                 errno_value;
-  an_open_file_result open_result;
+  a_const_char	*file_name;
+  int		errno_value;
 
   if (create_precompiled_header) {
     file_name = pch_output_file_name;
@@ -774,19 +772,20 @@ opened; otherwise, issue a warning and return FALSE.
        has the file open for reading, we won't be overwriting the same file
        that they are reading.  It could not be deleted, so do not write
        it. */
-    reason = strerror(errno_value);
-  } else {
-    f_pch_output = open_output_file(pch_file_name, /*binary_file=*/TRUE,
-                                    /*update_mode=*/FALSE, &open_result);
-    if (f_pch_output == NULL) {
-      reason = open_failure_reason(&open_result);
-      if (reason == NULL) reason = "";
-    }  /* if */
-  }  /* if */
-  if (f_pch_output == NULL) {
     pos_st2_diagnostic(es_warning, ec_pch_not_created_reason,
                        &null_source_position, format_file_name(pch_file_name),
-                       reason);
+                       strerror(errno_value));
+  } else {
+    /* An open failure is not diagnosed with respect to a particular source
+       line. */
+    a_source_position saved_error_position = error_position;
+    error_position = null_source_position;
+    f_pch_output = open_output_file_with_error_handling(pch_file_name,
+                                                        /*binary_file=*/TRUE,
+                                                        /*update_mode=*/FALSE,
+                                                        OFF_WARNING,
+                                                        ec_precompiled_header);
+    error_position = saved_error_position;
   }  /* if */
   return f_pch_output != NULL;
 }  /* open_pch_output_file */

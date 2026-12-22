@@ -472,7 +472,6 @@ NORETURN extern void str_command_line_error(an_error_code error_code,
 extern void str_command_line_warning(an_error_code error_code,
                                      a_const_char  *concat_string);
 #endif /* !STANDALONE_UTILITY_PROGRAM */
-extern a_const_char *open_failure_reason(an_open_file_result *open_result);
 extern
 void file_open_error(an_error_severity		severity,
 		     an_error_code		file_kind,
