@@ -4565,32 +4565,30 @@ Return "size" adjusted as needed to be a multiple of the system page size.
 }  /* do_page_alignment */
 
 
-sizeof_t seek_to_page_alignment(FILE *file)
+a_boolean seek_to_page_alignment(FILE *file)
 /*
 Seeks to the next position in the file that is a multiple of the
 host page size.  This is used to ensure that data written to a file
-is at an offset that can be used as an argument to mmap.  Return the
-current file position.
+is at an offset that can be used as an argument to mmap.  Return TRUE
+if the seek succeeded; otherwise, errno indicates the reason for the
+failure.
 */
 {
   sizeof_t	curr_pos;
+  a_boolean	result;
 
 #if EDG_WIN32
   /* A special version is needed for Windows because on 64-bit versions
      of Windows "long" is 32 bits. */
   curr_pos = (size_t)_ftelli64(file);
   curr_pos = do_page_alignment(curr_pos);
-  if (_fseeki64(file, (size_t)curr_pos, SEEK_SET) != 0) {
-    unexpected_condition_str("seek_to_page_alignment: fseek error");
-  }  /* if */
+  result = _fseeki64(file, (size_t)curr_pos, SEEK_SET) == 0;
 #else /* !EDG_WIN32 */
   curr_pos = (sizeof_t)ftell(file);
   curr_pos = do_page_alignment(curr_pos);
-  if (fseek(file, (long)curr_pos, SEEK_SET) != 0) {
-    unexpected_condition_str("seek_to_page_alignment: fseek error");
-  }  /* if */
+  result = fseek(file, (long)curr_pos, SEEK_SET) == 0;
 #endif /* EDG_WIN32 */
-  return curr_pos;
+  return result;
 }  /* seek_to_page_alignment */
 
 #endif /* USE_MMAP_FOR_MEMORY_REGIONS */

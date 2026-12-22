@@ -3846,7 +3846,7 @@ a_void_ptr map_input_file_to_region(a_mapped_input_file file,
 extern void unmap_memory(a_void_ptr addr,
                          sizeof_t   size);
 
-extern sizeof_t seek_to_page_alignment(FILE *file);
+extern a_boolean seek_to_page_alignment(FILE *file);
 
 extern an_mmap_handle open_memory_region_tmp_file(void);
 

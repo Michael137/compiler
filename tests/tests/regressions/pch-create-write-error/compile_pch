@@ -1,0 +1,9 @@
+#!/bin/bash
+# Compile with --pch with a file size limit that is too small for the PCH
+# file.  SIGXFSZ is ignored so that the write fails with EFBIG instead.
+mkdir -p pch_dir
+(trap '' XFSZ; ulimit -f 1024; eccp --cpfe_only --pch --pch_dir pch_dir \
+                                 --pch_messages "$@")
+status=$?
+ls pch_dir
+exit $status
