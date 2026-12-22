@@ -141,11 +141,21 @@ STATIC_THREAD a_boolean
 			/* TRUE if write_precompiled_header_file completed
 			   successfully during this compilation. */
 
+STATIC_THREAD a_boolean
+		pch_write_failed;
+			/* TRUE if a write operation on the PCH output file
+			   failed.  Once set, further writes are skipped. */
+
+STATIC_THREAD int
+		pch_write_errno;
+			/* The errno value of the first failed write
+			   operation on the PCH output file. */
+
 /*
 Macro to write a value to the PCH output file.
 */
 #define pch_write_value(value)						\
-  (void)fwrite((a_stdio_arg)&(value), sizeof(value), 1, f_pch_output)
+  fwrite_with_check(&(value), sizeof(value), f_pch_output)
 
 
 NORETURN static void bad_pch_file(void)
@@ -163,14 +173,16 @@ error.
 }  /* bad_pch_file */
 
 
-NORETURN static void pch_write_error(void)
+static void pch_write_error(void)
 /*
-Called when a write operation on a PCH file fails.  Issue a catastrophic
-error.
+Called when a write operation on a PCH file fails.  Record the failure;
+write_precompiled_header_file reports it once the writing is done.
 */
 {
-  error_position = null_source_position;
-  file_write_error(ec_pch, errno);
+  if (!pch_write_failed) {
+    pch_write_failed = TRUE;
+    pch_write_errno = errno;
+  }  /* if */
 }  /* pch_write_error */
 
 
@@ -216,7 +228,8 @@ read succeeded.
 Macro to perform an fwrite with an error check.
 */
 #define fwrite_with_check(value, length, file)				\
-  if (fwrite((a_stdio_arg)(value), size_t_arg((length)), 1, (file)) != 1) { \
+  if (!pch_write_failed &&						\
+      fwrite((a_stdio_arg)(value), size_t_arg((length)), 1, (file)) != 1) { \
     pch_write_error();							\
   }  /* if */
 
@@ -224,7 +237,7 @@ Macro to perform an fwrite with an error check.
 Macro to do an fseek on the output file with an error check.
 */
 #define fseek_with_check(file, pos, mode)			\
-  if (fseek((file), (long)(pos), (mode)) != 0) {			\
+  if (!pch_write_failed && fseek((file), (long)(pos), (mode)) != 0) {	\
     pch_write_error();							\
   }  /* if */
 
@@ -1333,7 +1346,9 @@ that is a multiple of the host page size.
 
   for (i = 0; i < num_of_mem_alloc_history_entries; ++i) {
     a_mem_alloc_history_ptr	mahp = &mem_alloc_history[i];
-    (void)seek_to_page_alignment(f_pch_output);
+    if (!pch_write_failed && !seek_to_page_alignment(f_pch_output)) {
+      pch_write_error();
+    }  /* if */
     fwrite_with_check(mahp->addr, mahp->size, f_pch_output);
   }  /* for */
 }  /* write_memory_used_for_memory_regions */
@@ -1586,7 +1601,10 @@ current point.
 {
   a_boolean	is_complete = FALSE;
   long		flag_position;
+  int		errno_value;
   pch_message(ec_creating_pch, format_file_name(pch_file_name));
+  pch_write_failed = FALSE;
+  pch_write_errno = 0;
 #if DEBUG
   if (debug_level >= 3) {
     a_pch_event_ptr	pep;
@@ -1630,9 +1648,21 @@ current point.
   fseek_with_check(f_pch_output, flag_position, SEEK_SET);
   is_complete = TRUE;
   pch_write_value(is_complete);
-  (void)fclose(f_pch_output);
+  if (close_output_file(f_pch_output, &errno_value) && !pch_write_failed) {
+    pch_write_failed = TRUE;
+    pch_write_errno = errno_value;
+  }  /* if */
   f_pch_output = NULL;
-  precompiled_header_file_created = TRUE;
+  if (pch_write_failed) {
+    /* The file is incomplete, so remove it and continue the compilation
+       without it. */
+    (void)delete_file_with_status(pch_file_name, &errno_value);
+    pos_st2_diagnostic(es_warning, ec_pch_not_created_reason,
+                       &null_source_position, format_file_name(pch_file_name),
+                       strerror(pch_write_errno));
+  } else {
+    precompiled_header_file_created = TRUE;
+  }  /* if */
 }  /* write_precompiled_header_file */
 
 
