@@ -750,12 +750,14 @@ prefix scan.
 }  /* process_prefix_pragma_hdrstop */
 
 
-static void open_pch_output_file(void)
+static a_boolean open_pch_output_file(void)
 /*
-Create or truncate the precompiled header file.
+Create or truncate the precompiled header file.  Return TRUE if the file was
+opened; otherwise, issue a warning and return FALSE.
 */
 {
-  a_const_char *file_name;
+  a_const_char        *file_name;
+  an_open_file_result open_result;
 
   if (create_precompiled_header) {
     file_name = pch_output_file_name;
@@ -769,9 +771,16 @@ Create or truncate the precompiled header file.
        same file that they are reading. */
     delete_file(pch_file_name);
   }  /* if */
-  f_pch_output = open_output_file_with_error_handling(
-                    pch_file_name, /*binary_file=*/TRUE, /*update_mode=*/FALSE,
-                    OFF_NO_OPTIONS, ec_precompiled_header);
+  f_pch_output = open_output_file(pch_file_name, /*binary_file=*/TRUE,
+                                  /*update_mode=*/FALSE, &open_result);
+  if (f_pch_output == NULL) {
+    a_const_char *reason = open_failure_reason(&open_result);
+
+    pos_st2_diagnostic(es_warning, ec_pch_not_created_reason,
+                       &null_source_position, format_file_name(pch_file_name),
+                       reason != NULL ? reason : "");
+  }  /* if */
+  return f_pch_output != NULL;
 }  /* open_pch_output_file */
 
 
@@ -1565,7 +1574,6 @@ current point.
 {
   a_boolean	is_complete = FALSE;
   long		flag_position;
-  open_pch_output_file();
   pch_message(ec_creating_pch, format_file_name(pch_file_name));
 #if DEBUG
   if (debug_level >= 3) {
@@ -1732,7 +1740,7 @@ write out the precompiled header file.
        preparation that now disqualifies the PCH from being created (e.g., an
        error could have occurred during one or more instantiations when
        prepare_to_write_precompiled_header_file was called). */
-    if (check_can_generate_pch()) {
+    if (check_can_generate_pch() && open_pch_output_file()) {
       /* Okay -- go ahead and do it. */
       write_precompiled_header_file();
     }  /* if */

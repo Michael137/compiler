@@ -52,7 +52,6 @@ if [ $EDG_GCC_VER_SCRAPE -ge 140000 ] ; then
     '-Wno-error=implicit-function-declaration ' \
     '-Wno-error=incompatible-pointer-types ' \
     '-Wno-error=int-conversion ' \
-    '-Wno-error=return-mismatch '
   )
   default_opts="$default_opts $warnings_to_disable"
 fi

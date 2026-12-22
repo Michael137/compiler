@@ -5831,6 +5831,30 @@ NORETURN static void error_code_errno_catastrophe(
                                       int           errno_value);
 
 
+a_const_char *open_failure_reason(an_open_file_result *open_result)
+/*
+Return a description of why a file could not be opened, based on open_result
+(the entry returned by the file open routine), or NULL if no description is
+available.
+*/
+{
+  a_const_char			*reason = NULL;
+  an_open_file_result_set	flags = open_result->flags;
+
+  if ((flags & (OFR_NOT_FOUND | OFR_CANNOT_OPEN)) != 0) {
+    /* Use strerror to determine the reason based on the errno value. */
+    reason = strerror(open_result->errno_value);
+  } else if ((flags & OFR_NOT_REGULAR) != 0) {
+    reason = error_text(ec_not_regular);
+  } else if ((flags & OFR_IS_DIRECTORY) != 0) {
+    reason = error_text(ec_is_directory);
+  } else if ((flags & OFR_BAD_NAME) != 0) {
+    reason = error_text(ec_illegal_file_name);
+  }  /* if */
+  return reason;
+}  /* open_failure_reason */
+
+
 static void file_open_error_full(an_error_severity	severity,
 				 an_error_code		file_kind,
                                  a_const_char		*file_name,
@@ -5853,15 +5877,8 @@ returned by the file open routine.
      what it should be. */
   if ((flags & OFR_NOT_FOUND) != 0) {
     /* Do not display a reason if the file was not found. */
-  } else if ((flags & OFR_CANNOT_OPEN) != 0) {
-    /* Use strerror to determine the reason based on the errno value. */
-    reason = strerror(open_result->errno_value);
-  } else if ((flags & OFR_NOT_REGULAR) != 0) {
-    reason = error_text(ec_not_regular);
-  } else if ((flags & OFR_IS_DIRECTORY) != 0) {
-    reason = error_text(ec_is_directory);
-  } else if ((flags & OFR_BAD_NAME) != 0) {
-    reason = error_text(ec_illegal_file_name);
+  } else {
+    reason = open_failure_reason(open_result);
   }  /* if */
   error_code = reason == NULL ? ec_cannot_open_file
                               : ec_cannot_open_file_reason;
