@@ -750,9 +750,10 @@ prefix scan.
 }  /* process_prefix_pragma_hdrstop */
 
 
-static void open_pch_output_file(void)
+static a_boolean open_pch_output_file(void)
 /*
-Create or truncate the precompiled header file.
+Create or truncate the precompiled header file.  Return TRUE if the file was
+successfully opened.  Otherwise, return FALSE.
 */
 {
   a_const_char *file_name;
@@ -769,9 +770,15 @@ Create or truncate the precompiled header file.
        same file that they are reading. */
     delete_file(pch_file_name);
   }  /* if */
-  f_pch_output = open_output_file_with_error_handling(
-                    pch_file_name, /*binary_file=*/TRUE, /*update_mode=*/FALSE,
-                    OFF_NO_OPTIONS, ec_precompiled_header);
+  /* FIXME: Should we reset error_position so the diagnostic doesn't point
+     to a source line?  If we do, we also need to make sure to restore it
+     after the diagnostic was issued. */
+  f_pch_output = open_output_file_with_error_handling(pch_file_name,
+                                                      /*binary_file=*/TRUE,
+                                                      /*update_mode=*/FALSE,
+                                                      OFF_WARNING,
+                                                      ec_precompiled_header);
+  return f_pch_output != NULL;
 }  /* open_pch_output_file */
 
 
@@ -1565,7 +1572,11 @@ current point.
 {
   a_boolean	is_complete = FALSE;
   long		flag_position;
-  open_pch_output_file();
+
+  if (!open_pch_output_file()) {
+    /* A warning has been issued.  Continue without creating a PCH file. */
+    goto done;
+  }  /* if */
   pch_message(ec_creating_pch, format_file_name(pch_file_name));
 #if DEBUG
   if (debug_level >= 3) {
@@ -1613,6 +1624,7 @@ current point.
   (void)fclose(f_pch_output);
   f_pch_output = NULL;
   precompiled_header_file_created = TRUE;
+done:;
 }  /* write_precompiled_header_file */
 
 

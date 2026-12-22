@@ -1,0 +1,5 @@
+./compile_pch -DTEST_NUMBER=1 Test_name.c
+"header.h", line 2: warning: cannot open precompiled header file "pch_dir/Test_name.pch": Permission denied
+  static int f(int i) { struct A a; a.i = i; return a.i; }
+                                 ^
+
