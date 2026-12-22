@@ -819,9 +819,11 @@ static void remove_pch_input_file(void)
 /*
 The current input file is not usable for some reason, so remove it.
 This may be done because the include files used by the PCH have
-changed.
+changed.  If the file cannot be removed, it is left in place.
 */
 {
+  int errno_value;
+
   db_enter(3, "remove_pch_input_file");
 #if DEBUG
   if (debug_level >= 3) {
@@ -831,7 +833,7 @@ changed.
   /* First close the file. */
   if (f_pch_input != NULL) (void)fclose(f_pch_input);
   f_pch_input = NULL;
-  delete_file(pch_input_file_name);
+  (void)delete_file_with_status(pch_input_file_name, &errno_value);
   db_exit();
 }  /* remove_pch_input_file */
 

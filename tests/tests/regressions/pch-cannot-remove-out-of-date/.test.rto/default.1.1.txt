@@ -1,0 +1,4 @@
+./compile_pch -DTEST_NUMBER=1 Test_name.c
+"Test_name.c": creating precompiled header file "pch_dir/Test_name.pch"
+Warning: precompiled header file "pch_dir/Test_name.pch" was not created: Permission denied
+
