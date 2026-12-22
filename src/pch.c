@@ -756,7 +756,8 @@ Create or truncate the precompiled header file.  Return TRUE if the file was
 successfully opened.  Otherwise, return FALSE.
 */
 {
-  a_const_char *file_name;
+  a_const_char	*file_name;
+  int		errno_value;
 
   if (create_precompiled_header) {
     file_name = pch_output_file_name;
@@ -764,20 +765,26 @@ successfully opened.  Otherwise, return FALSE.
     file_name = derived_name(primary_source_file_name, PCH_FILE_SUFFIX);
   }  /* if */
   pch_file_name = build_pch_file_name(file_name);
-  if (is_regular_file(pch_file_name)) {
-    /* Delete the file before writing it.  This way, if someone already
-       has the file open for reading, we won't be overwriting the
-       same file that they are reading. */
-    delete_file(pch_file_name);
+  f_pch_output = NULL;
+  if (is_regular_file(pch_file_name) &&
+      !delete_file_with_status(pch_file_name, &errno_value)) {
+    /* The file is deleted before writing it.  This way, if someone already
+       has the file open for reading, we won't be overwriting the same file
+       that they are reading.  It could not be deleted, so do not write
+       it. */
+    pos_st2_diagnostic(es_warning, ec_pch_not_created_reason,
+                       &null_source_position, format_file_name(pch_file_name),
+                       strerror(errno_value));
+  } else {
+    /* FIXME: Should we reset error_position so the diagnostic doesn't point
+       to a source line?  If we do, we also need to make sure to restore it
+       after the diagnostic was issued. */
+    f_pch_output = open_output_file_with_error_handling(pch_file_name,
+                                                        /*binary_file=*/TRUE,
+                                                        /*update_mode=*/FALSE,
+                                                        OFF_WARNING,
+                                                        ec_precompiled_header);
   }  /* if */
-  /* FIXME: Should we reset error_position so the diagnostic doesn't point
-     to a source line?  If we do, we also need to make sure to restore it
-     after the diagnostic was issued. */
-  f_pch_output = open_output_file_with_error_handling(pch_file_name,
-                                                      /*binary_file=*/TRUE,
-                                                      /*update_mode=*/FALSE,
-                                                      OFF_WARNING,
-                                                      ec_precompiled_header);
   return f_pch_output != NULL;
 }  /* open_pch_output_file */
 

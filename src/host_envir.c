@@ -1752,9 +1752,12 @@ reason for the failure.
 extern "C" int delete(char *file_name);
 #endif /* __VMS__ */
 
-void delete_file(a_const_char *file_name)
+a_boolean delete_file_with_status(a_const_char *file_name,
+                                  int          *errno_value)
 /*
 Delete the file with the indicated name.  It shouldn't be open currently.
+Return TRUE if the file was deleted; otherwise, set *errno_value to the errno
+value of the failure and return FALSE.
 */
 {
   int          status;
@@ -1786,8 +1789,22 @@ Delete the file with the indicated name.  It shouldn't be open currently.
 #endif /* __VMS__ */
 #endif /* __ANSIC__ */
 #endif /* EDG_WIN32 && UNICODE_SOURCE_SUPPORTED */
-  if (status != 0) {
-    str_errno_catastrophe(ec_file_delete_error_reason, file_name, errno);
+  *errno_value = errno;
+  return status == 0;
+}  /* delete_file_with_status */
+
+
+void delete_file(a_const_char *file_name)
+/*
+Delete the file with the indicated name.  It shouldn't be open currently.
+Issue a catastrophic error if the file cannot be deleted.
+*/
+{
+  int errno_value;
+
+  if (!delete_file_with_status(file_name, &errno_value)) {
+    str_errno_catastrophe(ec_file_delete_error_reason, file_name,
+                          errno_value);
   }  /* if */
 }  /* delete_file */
 
