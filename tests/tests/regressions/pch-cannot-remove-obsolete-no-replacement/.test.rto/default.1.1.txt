@@ -1,0 +1,1 @@
+./compile_pch -DTEST_NUMBER=1 Test_name.c

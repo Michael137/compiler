@@ -750,6 +750,27 @@ prefix scan.
 }  /* process_prefix_pragma_hdrstop */
 
 
+static a_boolean delete_pch_file(a_const_char *file_name,
+                                 int          *errno_value)
+/*
+Delete the indicated precompiled header file.  Return TRUE if the file was
+deleted.  Otherwise, set *errno_value to the errno value of the failure and
+return FALSE.  If the creation of a precompiled header file was explicitly
+requested with --create_pch, a failure to delete the file is a catastrophic
+error instead.
+*/
+{
+  a_boolean deleted = TRUE;
+
+  if (create_precompiled_header) {
+    delete_file(file_name);
+  } else {
+    deleted = try_delete_file(file_name, errno_value);
+  }  /* if */
+  return deleted;
+}  /* delete_pch_file */
+
+
 static a_boolean open_pch_output_file(void)
 /*
 Create or truncate the precompiled header file.  Return TRUE if the file was
@@ -758,6 +779,7 @@ successfully opened.  Otherwise, return FALSE.
 {
   a_const_char          *file_name;
   an_open_file_flag_set open_flags = OFF_NO_OPTIONS;
+  int                   errno_value;
 
   if (create_precompiled_header) {
     file_name = pch_output_file_name;
@@ -768,11 +790,19 @@ successfully opened.  Otherwise, return FALSE.
     open_flags = OFF_WARNING;
   }  /* if */
   pch_file_name = build_pch_file_name(file_name);
+  f_pch_output = NULL;
   if (is_regular_file(pch_file_name)) {
     /* Delete the file before writing it.  This way, if someone already
        has the file open for reading, we won't be overwriting the
        same file that they are reading. */
-    delete_file(pch_file_name);
+    if (!delete_pch_file(pch_file_name, &errno_value)) {
+      /* As above, the compilation can continue without the file. */
+      pos_st2_diagnostic(es_warning, ec_pch_not_created_cannot_remove_old,
+                         &null_source_position,
+                         format_file_name(pch_file_name),
+                         strerror(errno_value));
+      goto done;
+    }  /* if */
   }  /* if */
   /* FIXME: Should we reset error_position so the diagnostic doesn't point
      to a source line?  If we do, we also need to make sure to restore it
@@ -782,6 +812,7 @@ successfully opened.  Otherwise, return FALSE.
                                                       /*update_mode=*/FALSE,
                                                       open_flags,
                                                       ec_precompiled_header);
+done:
   return f_pch_output != NULL;
 }  /* open_pch_output_file */
 
@@ -813,9 +844,11 @@ static void remove_pch_input_file(void)
 /*
 The current input file is not usable for some reason, so remove it.
 This may be done because the include files used by the PCH have
-changed.
+changed.  If the file cannot be removed, it is left in place.
 */
 {
+  LOCAL_UNUSED int errno_value;
+
   db_enter(3, "remove_pch_input_file");
 #if DEBUG
   if (debug_level >= 3) {
@@ -825,7 +858,8 @@ changed.
   /* First close the file. */
   if (f_pch_input != NULL) (void)fclose(f_pch_input);
   f_pch_input = NULL;
-  delete_file(pch_input_file_name);
+  /* FIXME: issue a warning? */
+  (void)delete_pch_file(pch_input_file_name, &errno_value);
   db_exit();
 }  /* remove_pch_input_file */
 
@@ -838,6 +872,7 @@ file currently being compiled.  If not, remove the associated file.
 {
   a_const_char	*assoc_pch_file_name;
   a_boolean	remove_file = FALSE;
+  LOCAL_UNUSED int errno_value;
 
   db_enter(3, "remove_assoc_pch_file_if_not_being_used");
   /* Append the PCH file prefix to the primary source file base name. */
@@ -862,7 +897,10 @@ file currently being compiled.  If not, remove the associated file.
       fprintf(f_debug, "Removing PCH file: %s\n", assoc_pch_file_name);
     }  /* if */
 #endif /* DEBUG */
-    delete_file(assoc_pch_file_name);
+    /* If the file cannot be removed, leave it.  It will not be used, and
+       an attempt to replace it will issue a warning. */
+    /* FIXME: issue a warning? */
+    (void)delete_pch_file(assoc_pch_file_name, &errno_value);
   }  /* if */
   db_exit();
 }  /* remove_assoc_pch_file_if_not_being_used */

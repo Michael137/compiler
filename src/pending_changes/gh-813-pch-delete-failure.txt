@@ -1,0 +1,8 @@
+[GH #813]
+Failure to delete an old precompiled header file is now a warning
+
+When an old precompiled header file cannot be deleted during automatic
+creation (e.g., via --pch), it is now left in place, and the compilation
+continues without creating a new one.  A warning is issued if a new file
+would have been created.  Failures during explicit creation (e.g., via
+--create_pch) are unchanged.
